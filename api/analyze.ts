@@ -27,8 +27,13 @@ import { SlidingWindowRateLimiter } from './rateLimit.js';
  * client renders numbers from the verified directory.
  */
 
-const GEMINI_URL =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+const UPSTREAM_TIMEOUT_MS = 9_000;
+
+function geminiUrl(model?: string): string {
+  const selected = model?.trim() || DEFAULT_GEMINI_MODEL;
+  return `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selected)}:generateContent`;
+}
 
 const UPSTREAM_ERROR =
   'Analysis service unavailable. Please retry, or call 112 if this is an emergency.';
@@ -48,6 +53,8 @@ const sharedRateLimiter = new SlidingWindowRateLimiter();
 
 export interface AnalyzeDeps {
   apiKey?: string;
+  model?: string;
+  timeoutMs?: number;
   fetchFn?: typeof fetch;
   /** Client IP used as the rate-limit key. Defaults to 'unknown'. */
   clientIp?: string;
@@ -247,10 +254,16 @@ const geminiReplySchema = z.looseObject({
   candidates: z
     .array(
       z.looseObject({
+        finishReason: z.string().optional(),
         content: z
           .looseObject({
             parts: z
-              .array(z.looseObject({ text: z.string().optional() }))
+              .array(
+                z.looseObject({
+                  text: z.string().optional(),
+                  thought: z.boolean().optional(),
+                }),
+              )
               .optional(),
           })
           .optional(),
@@ -259,21 +272,95 @@ const geminiReplySchema = z.looseObject({
     .min(1),
 });
 
+function stripJsonFence(text: string): string {
+  const match = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(text);
+  return match ? match[1].trim() : text;
+}
+
 function extractReplyText(payload: unknown): string | null {
   const parsed = geminiReplySchema.safeParse(payload);
   if (!parsed.success) return null;
   const parts = parsed.data.candidates[0]?.content?.parts ?? [];
   const text = parts
+    .filter((part) => part.thought !== true)
     .map((part) => part.text ?? '')
     .join('')
     .trim();
-  return text.length > 0 ? text : null;
+  if (text.length === 0) return null;
+  const cleaned = stripJsonFence(text);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+/**
+ * Strip whitespace and accidental surrounding quotes from env vars
+ * (e.g. when a key is pasted into Vercel as "AIza...").
+ */
+function normalizeApiKey(raw?: string): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    const unquoted = trimmed.slice(1, -1).trim();
+    return unquoted.length > 0 ? unquoted : undefined;
+  }
+  return trimmed;
+}
+
+function redactKey(text: string, apiKey: string): string {
+  return apiKey ? text.split(apiKey).join('[redacted]') : text;
+}
+
+async function readSafeUpstreamError(
+  response: Response,
+  apiKey: string,
+): Promise<Record<string, unknown>> {
+  let body: unknown;
+  try {
+    if (typeof response.text === 'function') {
+      const raw = await response.text();
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        return {
+          status: response.status,
+          snippet: redactKey(raw, apiKey).slice(0, 300),
+        };
+      }
+    } else if (typeof response.json === 'function') {
+      body = await response.json();
+    }
+  } catch {
+    return { status: response.status };
+  }
+
+  const errObj =
+    body !== null &&
+    typeof body === 'object' &&
+    'error' in body &&
+    body.error !== null &&
+    typeof body.error === 'object'
+      ? (body.error as Record<string, unknown>)
+      : null;
+
+  return {
+    status: response.status,
+    errorCode: errObj?.code,
+    errorStatus: errObj?.status,
+    errorMessage:
+      typeof errObj?.message === 'string'
+        ? redactKey(errObj.message, apiKey).slice(0, 300)
+        : undefined,
+  };
 }
 
 async function analyzeWithGemini(
   request: AnalyzeRequest,
   apiKey: string,
   fetchFn: typeof fetch,
+  options?: { model?: string; timeoutMs?: number },
 ): Promise<AnalyzeOutcome> {
   const parts: Record<string, unknown>[] = [{ text: buildUserText(request) }];
   if (request.image) {
@@ -285,15 +372,22 @@ async function analyzeWithGemini(
     });
   }
 
+  const controller =
+    typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+  const timeoutId = controller
+    ? setTimeout(() => controller.abort(), options?.timeoutMs ?? UPSTREAM_TIMEOUT_MS)
+    : undefined;
+
   let payload: unknown;
   try {
-    const response = await fetchFn(GEMINI_URL, {
+    const response = await fetchFn(geminiUrl(options?.model), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         // Header only: the key must never appear in a URL or a log.
         'x-goog-api-key': apiKey,
       },
+      signal: controller?.signal,
       body: JSON.stringify({
         systemInstruction: {
           parts: [{ text: buildSystemInstruction(request.language) }],
@@ -307,15 +401,38 @@ async function analyzeWithGemini(
       }),
     });
     if (!response.ok) {
+      const details = await readSafeUpstreamError(response, apiKey);
+      console.error('[api/analyze] Gemini HTTP error', details);
       return { status: 502, json: { error: UPSTREAM_ERROR } };
     }
     payload = await response.json();
-  } catch {
+  } catch (error) {
+    const message =
+      error instanceof Error ? redactKey(error.message, apiKey) : 'unknown';
+    console.error('[api/analyze] Gemini fetch failed', {
+      name: error instanceof Error ? error.name : typeof error,
+      message,
+    });
     return { status: 502, json: { error: UPSTREAM_ERROR } };
+  } finally {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
   }
 
   const replyText = extractReplyText(payload);
   if (replyText === null) {
+    const finishReason =
+      payload !== null &&
+      typeof payload === 'object' &&
+      'candidates' in payload &&
+      Array.isArray(payload.candidates) &&
+      payload.candidates[0] !== null &&
+      typeof payload.candidates[0] === 'object' &&
+      'finishReason' in payload.candidates[0]
+        ? payload.candidates[0].finishReason
+        : undefined;
+    console.error('[api/analyze] Gemini returned no usable reply text', {
+      finishReason,
+    });
     return { status: 502, json: { error: UPSTREAM_ERROR } };
   }
 
@@ -323,11 +440,18 @@ async function analyzeWithGemini(
   try {
     analysisJson = JSON.parse(replyText);
   } catch {
+    console.error('[api/analyze] Gemini reply was not valid JSON');
     return { status: 502, json: { error: UPSTREAM_ERROR } };
   }
 
   const analysis = analysisResultSchema.safeParse(analysisJson);
   if (!analysis.success) {
+    console.error('[api/analyze] Gemini reply failed schema validation', {
+      issues: analysis.error.issues.map((issue) => ({
+        path: issue.path.join('.'),
+        code: issue.code,
+      })),
+    });
     return { status: 502, json: { error: UPSTREAM_ERROR } };
   }
   return { status: 200, json: { analysis: analysis.data, source: 'gemini' } };
@@ -355,14 +479,17 @@ export async function handleAnalyze(
   }
   const request = parsed.data;
 
-  const apiKey = deps.apiKey?.trim();
+  const apiKey = normalizeApiKey(deps.apiKey);
   if (!apiKey) {
     return {
       status: 200,
       json: { analysis: DEMO_ANALYSES[request.language], source: 'demo' },
     };
   }
-  return analyzeWithGemini(request, apiKey, deps.fetchFn ?? fetch);
+  return analyzeWithGemini(request, apiKey, deps.fetchFn ?? fetch, {
+    model: deps.model,
+    timeoutMs: deps.timeoutMs,
+  });
 }
 
 /** Minimal structural types so no @vercel/node dependency is needed. */
@@ -416,6 +543,7 @@ export default async function handler(
 
   const outcome = await handleAnalyze(body, {
     apiKey: process.env.GEMINI_API_KEY,
+    model: process.env.GEMINI_MODEL,
     clientIp: clientIpFrom(req),
     rateLimiter: sharedRateLimiter,
   });

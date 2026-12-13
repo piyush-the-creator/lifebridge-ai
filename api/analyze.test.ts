@@ -235,6 +235,92 @@ describe('handleAnalyze with a Gemini key', () => {
     );
     expect(outcome.status).toBe(502);
   });
+
+  it('ignores thought parts and strips markdown code fences from the reply', async () => {
+    const fenced = `\`\`\`json\n${JSON.stringify(aiAnalysis)}\n\`\`\``;
+    const { fetchFn } = capturingFetch(() =>
+      fakeResponse(true, {
+        candidates: [
+          {
+            content: {
+              parts: [
+                { thought: true, text: 'Internal reasoning...' },
+                { text: fenced },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+
+    const outcome = await handleAnalyze(
+      { text: 'Fire in the kitchen.' },
+      { apiKey: API_KEY, fetchFn },
+    );
+    expect(outcome.status).toBe(200);
+    const envelope = analyzeResponseSchema.parse(outcome.json);
+    expect(envelope.source).toBe('gemini');
+    expect(envelope.analysis).toEqual(aiAnalysis);
+  });
+
+  it('strips accidental surrounding quotes from the API key and supports custom models', async () => {
+    const { fetchFn, calls } = capturingFetch(() =>
+      fakeResponse(true, geminiReply(JSON.stringify(aiAnalysis))),
+    );
+    const outcome = await handleAnalyze(
+      { text: 'Fire in the kitchen.' },
+      { apiKey: `"${API_KEY}"`, model: 'gemini-3.5-flash-lite', fetchFn },
+    );
+    expect(outcome.status).toBe(200);
+    expect(calls[0].url).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
+    );
+    const headers = calls[0].init?.headers as Record<string, string>;
+    expect(headers['x-goog-api-key']).toBe(API_KEY);
+  });
+
+  it('falls back to demo mode when the API key is only empty quotes', async () => {
+    const outcome = await handleAnalyze(
+      { text: 'Flood water rising.', language: 'en' },
+      { apiKey: '""' },
+    );
+    expect(outcome.status).toBe(200);
+    const envelope = analyzeResponseSchema.parse(outcome.json);
+    expect(envelope.source).toBe('demo');
+  });
+
+  it('redacts the API key when logging upstream text errors', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const fetchFn: typeof fetch = () =>
+        Promise.resolve({
+          ok: false,
+          status: 400,
+          text: () =>
+            Promise.resolve(
+              JSON.stringify({
+                error: {
+                  code: 400,
+                  status: 'INVALID_ARGUMENT',
+                  message: `API key not valid: ${API_KEY}`,
+                },
+              }),
+            ),
+        } as unknown as Response);
+
+      const outcome = await handleAnalyze(
+        { text: 'Help needed.' },
+        { apiKey: API_KEY, fetchFn },
+      );
+      expect(outcome.status).toBe(502);
+      expect(errorSpy).toHaveBeenCalled();
+      const logged = JSON.stringify(errorSpy.mock.calls);
+      expect(logged).not.toContain(API_KEY);
+      expect(logged).toContain('[redacted]');
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
 });
 
 describe('handleAnalyze validation', () => {
