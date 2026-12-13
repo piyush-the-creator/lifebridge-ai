@@ -5,13 +5,13 @@ import {
   INCIDENT_TYPES,
   RESOURCE_CATEGORIES,
   URGENCY_LEVELS,
-} from '../src/lib/analysis';
+} from '../src/lib/analysis.js';
 import type {
   AnalysisResult,
   AnalyzeRequest,
   UiLanguage,
-} from '../src/lib/analysis';
-import { SlidingWindowRateLimiter } from './rateLimit';
+} from '../src/lib/analysis.js';
+import { SlidingWindowRateLimiter } from './rateLimit.js';
 
 /**
  * POST /api/analyze — crisis triage analysis.
