@@ -8,11 +8,11 @@ const processed: ProcessedImage = {
   previewUrl: 'data:image/jpeg;base64,anBlZy1ieXRlcw==',
 };
 
-function imageResponse(type = 'image/jpeg'): Response {
+function imageResponse(type = 'image/webp'): Response {
   return {
     ok: true,
     status: 200,
-    blob: async () => new Blob(['jpeg-bytes'], { type }),
+    blob: async () => new Blob(['webp-bytes'], { type }),
   } as unknown as Response;
 }
 
@@ -27,19 +27,19 @@ describe('loadSampleFloodImage', () => {
       processed,
     );
     expect(fetcher).toHaveBeenCalledWith(SAMPLE_FLOOD_IMAGE_URL);
-    expect(SAMPLE_FLOOD_IMAGE_URL).toBe('/sample-flood.jpg');
+    expect(SAMPLE_FLOOD_IMAGE_URL).toBe('/sample-flood.webp');
     const file = processor.mock.calls[0][0];
-    expect(file.name).toBe('sample-flood.jpg');
-    expect(file.type).toBe('image/jpeg');
+    expect(file.name).toBe('sample-flood.webp');
+    expect(file.type).toBe('image/webp');
   });
 
-  it('defaults the type to JPEG when the server sends none', async () => {
+  it('defaults the type to WebP when the server sends none', async () => {
     const processor = vi.fn<(file: File) => Promise<ProcessedImage>>(
       async () => processed,
     );
     await loadSampleFloodImage(async () => imageResponse(''), processor);
     const file = processor.mock.calls[0][0];
-    expect(file.type).toBe('image/jpeg');
+    expect(file.type).toBe('image/webp');
   });
 
   it('rejects when the sample file is missing from the deploy', async () => {

@@ -43,7 +43,7 @@ export function PageShell({ children }: { children: ReactNode }) {
                     end
                     className={({ isActive }) =>
                       cn(
-                        'px-1 py-1 font-medium',
+                        'inline-flex min-h-11 items-center px-2 py-1 font-medium',
                         focusRing,
                         isActive
                           ? 'text-primary underline underline-offset-4'
@@ -70,7 +70,7 @@ export function PageShell({ children }: { children: ReactNode }) {
                     aria-pressed={active}
                     onClick={() => setLanguage(option.value)}
                     className={cn(
-                      'px-3 py-1.5 font-medium focus-visible:outline-none',
+                      'min-h-11 px-3 py-1.5 font-medium focus-visible:outline-none',
                       'focus-visible:ring-2 focus-visible:ring-inset',
                       'focus-visible:ring-primary',
                       active

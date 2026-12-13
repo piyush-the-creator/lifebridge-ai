@@ -5,6 +5,12 @@
 @layer base {
   body {
     @apply bg-paper font-sans text-ink antialiased;
+    overflow-x: clip;
+  }
+
+  img {
+    max-width: 100%;
+    height: auto;
   }
 
   /* Honour reduced-motion: near-instant transitions and no smooth scroll. */

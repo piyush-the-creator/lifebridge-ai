@@ -84,7 +84,7 @@ function renderSmartInputWithRef(onSubmit = vi.fn()) {
 
 function stubSampleFetch(response: Partial<Response> | Error) {
   const fetchMock = vi.fn(async (url: string) => {
-    expect(url).toBe('/sample-flood.jpg');
+    expect(url).toBe('/sample-flood.webp');
     if (response instanceof Error) throw response;
     return response as Response;
   });
@@ -496,7 +496,7 @@ describe('SmartInput', () => {
       expect(preview).toHaveAttribute('src', processedImage.previewUrl);
       expect(screen.getByText('Sample image')).toBeInTheDocument();
       const file = processImageFileMock.mock.calls[0][0] as File;
-      expect(file.name).toBe('sample-flood.jpg');
+      expect(file.name).toBe('sample-flood.webp');
       expect(file.type).toBe('image/jpeg');
 
       const analyze = screen.getByRole('button', {

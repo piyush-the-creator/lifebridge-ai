@@ -396,7 +396,7 @@ export function SmartInput({ onSubmit, submitting, ref }: SmartInputProps) {
           <label
             htmlFor={fileInputId}
             className={
-              'inline-flex cursor-pointer items-center gap-2 rounded-md border ' +
+              'inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border ' +
               'border-line-strong bg-paper px-4 py-2 font-medium text-ink ' +
               'hover:bg-surface focus-within:ring-2 focus-within:ring-primary ' +
               'focus-within:ring-offset-2'

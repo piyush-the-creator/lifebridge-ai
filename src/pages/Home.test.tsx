@@ -460,7 +460,7 @@ describe('Home', () => {
       previewUrl: 'data:image/jpeg;base64,anBlZy1ieXRlcw==',
     });
     const fetchMock = vi.fn(async (url: string) => {
-      if (url === '/sample-flood.jpg') {
+      if (url === '/sample-flood.webp') {
         return {
           ok: true,
           status: 200,
@@ -510,7 +510,7 @@ describe('Home', () => {
 
   it('flood example still works when the sample image file is missing', async () => {
     const fetchMock = vi.fn(async (url: string) => {
-      if (url === '/sample-flood.jpg') {
+      if (url === '/sample-flood.webp') {
         return { ok: false, status: 404 } as unknown as Response;
       }
       return jsonResponse(demoResponse);

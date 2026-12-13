@@ -13,8 +13,8 @@ import type { ProcessedImage } from './image';
  * which still analyzes on its own.
  */
 
-export const SAMPLE_FLOOD_IMAGE_URL = '/sample-flood.jpg';
-export const SAMPLE_FLOOD_IMAGE_NAME = 'sample-flood.jpg';
+export const SAMPLE_FLOOD_IMAGE_URL = '/sample-flood.webp';
+export const SAMPLE_FLOOD_IMAGE_NAME = 'sample-flood.webp';
 
 export type SampleImageFetcher = (url: string) => Promise<Response>;
 export type SampleImageProcessor = (file: File) => Promise<ProcessedImage>;
@@ -29,7 +29,7 @@ export async function loadSampleFloodImage(
   }
   const blob = await response.blob();
   const file = new File([blob], SAMPLE_FLOOD_IMAGE_NAME, {
-    type: blob.type || 'image/jpeg',
+    type: blob.type || 'image/webp',
   });
   const validation = validateImageFile(file);
   if (!validation.ok) {

@@ -3,6 +3,22 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    // Split stable vendor code into cacheable chunks so the app
+    // chunk stays small and repeat visits reuse the vendor cache.
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/react-router')) return 'router';
+          if (id.includes('node_modules/zod')) return 'zod';
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) {
+            return 'react';
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
