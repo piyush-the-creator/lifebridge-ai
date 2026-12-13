@@ -1,0 +1,43 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-paper font-sans text-ink antialiased;
+  }
+
+  /* Honour reduced-motion: near-instant transitions and no smooth scroll. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  /*
+   * Print: the report is the document. Hide the app chrome, the input
+   * form and the share actions so a printed page is just the triage,
+   * action plan and contacts.
+   */
+  @media print {
+    header,
+    footer,
+    .print-hide {
+      display: none !important;
+    }
+
+    main {
+      max-width: none;
+      padding: 0;
+    }
+
+    a {
+      text-decoration: none;
+    }
+  }
+}

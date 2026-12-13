@@ -1,0 +1,19 @@
+{
+  "background_color": "#FFFFFF",
+  "description": "Turn messy crisis reports into structured triage, step-by-step actions and verified emergency contacts.",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "any",
+      "src": "/favicon.svg",
+      "type": "image/svg+xml"
+    }
+  ],
+  "lang": "en",
+  "name": "LIFEBridge AI — Turning Real-World Crises into Action",
+  "scope": "/",
+  "short_name": "LIFEBridge AI",
+  "start_url": "/",
+  "theme_color": "#0B5C4B"
+}
